@@ -136,4 +136,23 @@ public class CustomerService_UnitTest {
         verify(customerRepository, times(1)).existsById(6L);
         verify(customerRepository, never()).deleteById(anyLong());
     }
+    
+    @Test //TEST7 NEGATIVE TEST
+    public void testCreateCustomer_nullName_throws() {
+        CustomerCreateDTO dto = new CustomerCreateDTO() {
+            @Override
+            public String getName() {
+                return null;
+            }
+            @Override
+            public String getEmail() {
+                return "test@example.com";
+            }
+        };
+        assertThrows(RuntimeException.class, () -> customerService.createCustomer(dto));
+    }
+
+    
+    
+    
 }

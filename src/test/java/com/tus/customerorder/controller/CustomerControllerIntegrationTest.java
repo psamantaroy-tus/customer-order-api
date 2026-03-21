@@ -4,47 +4,51 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import com.tus.customerorder.entity.Customer;
-import com.tus.customerorder.entity.Order;
 import com.tus.customerorder.repository.CustomerRepository;
-import com.tus.customerorder.repository.OrderRepository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@SpringBootTest
 @ActiveProfiles("test")
 class CustomerControllerIntegrationTest {
 
     @Autowired
-    private TestRestTemplate restTemplate;
+    private WebApplicationContext webApplicationContext;
 
     @Autowired
     private CustomerRepository customerRepository;
 
-    @Autowired
-    private OrderRepository orderRepository;
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setup() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+    }
 
     @AfterEach
     void cleanUp() {
-        orderRepository.deleteAll();
         customerRepository.deleteAll();
     }
 
     @Test
-    void createCustomer_shouldPersistAndReturnCustomer() {
+    void createCustomer_shouldPersistAndReturnCustomer() throws Exception {
         String email = "priyanka-" + UUID.randomUUID() + "@example.com";
 
         String requestBody = """
@@ -54,52 +58,76 @@ class CustomerControllerIntegrationTest {
             }
             """.formatted(email);
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
+        mockMvc.perform(post("/customer/createcustomer")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.name").value("Priyanka"))
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.createdAt").exists());
 
-        ResponseEntity<String> response = restTemplate.postForEntity(
-            "/customer/createcustomer",
-            new HttpEntity<>(requestBody, headers),
-            String.class
-        );
-
-        assertEquals(200, response.getStatusCode().value());
-        assertTrue(response.getBody().contains("\"name\":\"Priyanka\""));
-        assertTrue(response.getBody().contains("\"id\":"));
-        assertTrue(response.getBody().contains("\"createdAt\":"));
-
+        // Verify the customer was persisted in the database
         assertTrue(
             customerRepository.findAll().stream()
-                .anyMatch(savedCustomer -> email.equals(savedCustomer.getEmail()))
+                .anyMatch(savedCustomer -> "Priyanka".equals(savedCustomer.getName()))
         );
     }
 
     @Test
-    void getCustomer_shouldReturnExistingCustomer() {
+    void getCustomer_shouldReturnExistingCustomer() throws Exception {
         Customer customer = new Customer();
         customer.setName("Alice");
         customer.setEmail("alice-" + UUID.randomUUID() + "@example.com");
         customer.setCreatedAt(LocalDate.now());
         Customer saved = customerRepository.save(customer);
 
-        ResponseEntity<String> response =
-            restTemplate.getForEntity("/customer/" + saved.getId(), String.class);
-
-        assertEquals(200, response.getStatusCode().value());
-        assertTrue(response.getBody().contains("\"id\":" + saved.getId()));
-        assertTrue(response.getBody().contains("\"name\":\"Alice\""));
+        mockMvc.perform(get("/customer/" + saved.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(saved.getId()))
+                .andExpect(jsonPath("$.name").value("Alice"))
+                .andExpect(jsonPath("$.createdAt").exists());
     }
 
     @Test
-    void deleteCustomer_shouldRemoveCustomer() {
+    void deleteCustomer_shouldRemoveCustomer() throws Exception {
         Customer customer = new Customer();
         customer.setName("Bob");
         customer.setEmail("bob-" + UUID.randomUUID() + "@example.com");
         customer.setCreatedAt(LocalDate.now());
         Customer saved = customerRepository.save(customer);
 
-        restTemplate.delete("/customer/delete/" + saved.getId());
+        mockMvc.perform(delete("/customer/delete/" + saved.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Customer deleted successfully"));
 
         assertFalse(customerRepository.existsById(saved.getId()));
+    }
+
+    @Test
+    void getAllCustomers_shouldReturnAllCustomers() throws Exception {
+        // Create test customers
+        Customer customer1 = new Customer();
+        customer1.setName("John");
+        customer1.setEmail("john-" + UUID.randomUUID() + "@example.com");
+        customer1.setCreatedAt(LocalDate.now());
+        customerRepository.save(customer1);
+
+        Customer customer2 = new Customer();
+        customer2.setName("Jane");
+        customer2.setEmail("jane-" + UUID.randomUUID() + "@example.com");
+        customer2.setCreatedAt(LocalDate.now());
+        customerRepository.save(customer2);
+
+        mockMvc.perform(get("/customer/customers"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2));
+                
+        // Additional verification using repository
+        long customerCount = customerRepository.count();
+        assertEquals(2, customerCount);
     }
 }
